@@ -44,10 +44,12 @@ The notebooks need a few plotting packages on top of the extras:
 pip install 'liana[tutorials]'
 ```
 
-The two heaviest notebooks (`inflow_mofaflex` and `liana_c2c`) additionally need torch, mofaflex and tensorly:
+The `inflow_mofaflex` and `liana_c2c` notebooks use the tutorial environment configured in this repository. The inflow notebook needs the development MOFA-Flex API. With this checkout, uv takes MOFA-Flex from GitHub and uses the same CPU Torch index as tutorial CI.
 
 ```bash
-pip install 'liana[tutorials-gpu]'
+git clone --recurse-submodules https://github.com/scverse/liana.git
+cd liana
+uv sync --extra tutorials-gpu
 ```
 
 ## Development install
