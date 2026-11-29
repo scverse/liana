@@ -56,3 +56,28 @@ def test_generate_lr_geneset_deduplicates_net() -> None:
     net.loc[net.index[-1], "weight"] = -1.0
     with pytest.raises(ValueError, match="disagree on 'weight'"):
         generate_lr_geneset(resource, net)
+
+
+def test_generate_lr_geneset_custom_weight_column() -> None:
+    """Custom `weight` column names must be forwarded to `_assign_entity_weights`."""
+    resource = pd.DataFrame({"ligand": ["LGALS9", "THY1"], "receptor": ["PTPRC", "ITGA1_ITGB1"]})
+    net = pd.DataFrame(
+        {
+            "source": ["pathA", "pathA", "pathB", "pathB", "pathB"],
+            "target": ["LGALS9", "PTPRC", "THY1", "ITGA1", "ITGB1"],
+            "mor": [1.0, 3.0, -2.0, -4.0, -6.0],
+        }
+    )
+
+    lr_net = generate_lr_geneset(resource, net, weight="mor").sort_values("source").reset_index(drop=True)
+
+    assert list(lr_net.columns) == ["source", "interaction", "mor"]
+    assert lr_net["interaction"].tolist() == ["LGALS9^PTPRC", "THY1^ITGA1_ITGB1"]
+    np.testing.assert_allclose(lr_net["mor"].to_numpy(), [2.0, -3.5])
+
+    # if a column literally named "weight" also exists, `weight="mor"` must still use "mor"
+    net_with_decoy = net.assign(weight=99.0)
+    lr_net_decoy = (
+        generate_lr_geneset(resource, net_with_decoy, weight="mor").sort_values("source").reset_index(drop=True)
+    )
+    np.testing.assert_allclose(lr_net_decoy["mor"].to_numpy(), [2.0, -3.5])
