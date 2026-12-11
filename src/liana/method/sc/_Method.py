@@ -47,6 +47,9 @@ class MethodMeta:
         Whether it requires permutations
     reference
         Publication reference in Harvard style
+    permute_complexes
+        Whether the permutation null of a complex takes the minimum over its subunits in every
+        permutation (CellPhoneDB) instead of the subunit with the lowest observed statistic
 
     Attributes
     ----------
@@ -72,6 +75,8 @@ class MethodMeta:
         Whether it requires permutations
     reference
         Publication reference in Harvard style
+    permute_complexes
+        Whether the permutation null of a complex takes the minimum over its subunits in every permutation
     """
 
     # `Method` and `AggregateClass` each define `__call__`; `by_sample` invokes it
@@ -92,6 +97,7 @@ class MethodMeta:
         specificity_ascending: bool | None,
         permute: bool,
         reference: str,
+        permute_complexes: bool = False,
     ):
         self.method_name = method_name
         self.complex_cols = complex_cols
@@ -103,6 +109,7 @@ class MethodMeta:
         self.specificity_ascending = specificity_ascending
         self.permute = permute
         self.reference = reference
+        self.permute_complexes = permute_complexes
 
     def describe(self) -> None:
         """Briefly describes the method"""
@@ -236,6 +243,7 @@ class Method(MethodMeta):
             specificity_ascending=_method.specificity_ascending,
             permute=_method.permute,
             reference=_method.reference,
+            permute_complexes=_method.permute_complexes,
         )
         self._method = _method
 

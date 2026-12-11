@@ -29,6 +29,7 @@ _cellphonedb = MethodMeta(
     specificity="cellphone_pvals",
     specificity_ascending=True,
     permute=True,
+    permute_complexes=True,
     reference="Efremova, M., Vento-Tormo, M., Teichmann, S.A. and "
     "Vento-Tormo, R., 2020. CellPhoneDB: inferring cell–cell "
     "communication from combined expression of multi-subunit "

@@ -23,6 +23,7 @@ from liana._core._pipe_utils._get_mean_perms import (
     Aggregation,
     _get_mat_idx,
     _get_means_perms,
+    _get_subunit_idx,
     _perm_pvals,
     _trimean,
 )
@@ -718,6 +719,9 @@ def _run_method(
                 verbose=verbose,
             )
             ligand_idx, receptor_idx, source_idx, target_idx = _get_mat_idx(adata, lr_res)
+            if _score.permute_complexes:  # CellPhoneDB: the subunits' minimum, anew in every permutation
+                ligand_idx = _get_subunit_idx(adata, lr_res[P.ligand_complex], "ligand subunit")
+                receptor_idx = _get_subunit_idx(adata, lr_res[P.receptor_complex], "receptor subunit")
             pvals = _perm_pvals(observed, perms, ligand_idx, receptor_idx, source_idx, target_idx, score)
 
         scores: tuple[NDArray[np.floating] | None, NDArray[np.floating] | None] = (observed, pvals)

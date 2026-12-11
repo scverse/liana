@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `cellphonedb`: the permutation null of a complex now takes the minimum over its subunits in every permutation, as CellPhoneDB does, instead of the subunit with the lowest observed mean (#314). Single-gene interactions, `lr_means` and the other permutation methods (`cellchat`, `geometric_mean`) are unchanged. `cellphone_pvals` of complexes can only drop. A method opts in with `MethodMeta(permute_complexes=True)`.
+
 ## 2.1.2 (24.11.2026)
 
 ### Fixed

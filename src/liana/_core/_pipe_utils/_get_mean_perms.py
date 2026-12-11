@@ -12,6 +12,7 @@ from numpy.typing import NDArray
 from scipy.sparse import csr_array, csr_matrix
 from tqdm import tqdm
 
+from liana._core._constants import DefaultValues as V
 from liana._core._types import get_obs, get_x
 
 if TYPE_CHECKING:
@@ -361,6 +362,27 @@ def _get_mat_idx(
     return ligand_idx, receptor_idx, source_idx, target_idx
 
 
+def _get_subunit_idx(adata: AnnData, complexes: pd.Series, what: str) -> NDArray[np.intp]:
+    """Every subunit's position in ``adata.var_names``, one row per interaction, shape ``(n_interactions, k)``.
+
+    ``k`` is the largest number of subunits; shorter rows repeat their first subunit, which leaves a minimum unchanged.
+    """
+    parts = [str(c).split(V.complex_sep) for c in complexes]
+    width = max((len(p) for p in parts), default=1)
+    padded = [p + [p[0]] * (width - len(p)) for p in parts]
+    flat = _index_of(adata.var_names, pd.Series([g for p in padded for g in p]), what)
+    return flat.reshape(len(parts), width)
+
+
+def _gather(
+    block: NDArray[np.floating], label_idx: NDArray[np.integer], gene_idx: NDArray[np.integer]
+) -> NDArray[np.floating]:
+    """Permuted statistics of each interaction; with one row of subunits per interaction, their minimum."""
+    if gene_idx.ndim == 1:
+        return block[:, label_idx, gene_idx]
+    return block[:, label_idx[:, None], gene_idx].min(axis=-1)
+
+
 def _perm_pvals(
     observed: NDArray[np.floating],
     perms: NDArray[np.floating],
@@ -380,7 +402,10 @@ def _perm_pvals(
     perms
         Permuted per-cluster aggregates, shape ``(n_perms, n_labels, n_genes)``.
     ligand_idx, receptor_idx, source_idx, target_idx
-        Each interaction's position in ``perms``, from :func:`_get_mat_idx`.
+        Each interaction's position in ``perms``, from :func:`_get_mat_idx`. ``ligand_idx`` and
+        ``receptor_idx`` may instead hold every subunit, shape ``(n_interactions, k)``, from
+        :func:`_get_subunit_idx`: the permuted statistic is then the subunits' minimum in each
+        permutation, as in CellPhoneDB.
     score
         Scores ligand and receptor statistics elementwise; applied to each block of permutations to give the null.
 
@@ -392,11 +417,11 @@ def _perm_pvals(
     # The ``(n_perms, n_interactions)`` null is gathered a block of permutations at a time, so
     # peak memory is set by the block size rather than by ``n_perms``. The comparison and the
     # count are elementwise in the permutations, so the p-values do not depend on the blocking.
-    step = max(1, _MAX_PERM_STAT_ELEMENTS // max(1, ligand_idx.size))
+    step = max(1, _MAX_PERM_STAT_ELEMENTS // max(1, ligand_idx.size, receptor_idx.size))
     exceeds = np.zeros(observed.shape, dtype=np.int64)
     for start in range(0, n_perms, step):
         block = perms[start : start + step]
-        null = score(block[:, source_idx, ligand_idx], block[:, target_idx, receptor_idx])
+        null = score(_gather(block, source_idx, ligand_idx), _gather(block, target_idx, receptor_idx))
         hit = np.greater_equal(null, observed)
         hit |= np.isclose(null, observed, rtol=_TIE_RTOL, atol=0.0)
         exceeds += hit.sum(axis=0)
