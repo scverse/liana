@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from itertools import pairwise
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from anndata import AnnData
+from joblib import effective_n_jobs
 from mudata import MuData
 from pandas import DataFrame, Series
 from scipy.sparse import csr_matrix, hstack, isspmatrix_csr
@@ -16,6 +18,22 @@ from liana.multisample.mdata_to_anndata import mdata_to_anndata
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
+
+
+def _perm_rng_chunks(seed: int, n_perms: int, n_jobs: int) -> list[list[np.random.Generator]]:
+    """
+    One generator per permutation, spawned from `seed`, split into chunks for `n_jobs` joblib workers.
+
+    Each permutation draws its own row order, so p-values do not depend on `n_jobs` or chunking,
+    as in squidpy's `spatial_autocorr`. One chunk per worker, as squidpy's `parallelize`: ten chunks
+    per worker ran 1.9x slower (8 jobs, 40 permutations). A single job runs in-process and keeps
+    one chunk per permutation for the progress bar.
+    """
+    rngs = np.random.default_rng(seed).spawn(n_perms)
+    n_workers = int(effective_n_jobs(n_jobs))
+    n_chunks = n_perms if n_workers == 1 else min(n_perms, n_workers)
+    bounds = np.linspace(0, n_perms, n_chunks + 1, dtype=int)
+    return [rngs[start:stop] for start, stop in pairwise(bounds)]
 
 
 def _add_complexes_to_var(

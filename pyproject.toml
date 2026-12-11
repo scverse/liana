@@ -35,6 +35,7 @@ dynamic = [ "version" ]
 dependencies = [
   "anndata>=0.13",
   "fast-array-utils",
+  "joblib>=1.4",                   # `Parallel(return_as="generator_unordered")`
   "mudata>=0.4",                   # <0.4 cannot write h5mu with anndata>=0.13 (None layer key)
   "numba",
   "pandas",

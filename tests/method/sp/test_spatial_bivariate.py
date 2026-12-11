@@ -48,7 +48,7 @@ def test_bivar_morans_perms(mdata: MuData, interactions: list[tuple[str, str]]) 
 
     local_pvals = get_layer(lrdata, "pvals")
     np.testing.assert_almost_equal(get_x(lrdata).sum(), -346.55872, decimal=2)
-    np.testing.assert_almost_equal(np.mean(local_pvals), 0.52787581, decimal=4)
+    np.testing.assert_almost_equal(np.mean(local_pvals), 0.52864379, decimal=4)
 
 
 def test_bivar_nondefault(mdata: MuData, interactions: list[tuple[str, str]]) -> None:
@@ -180,15 +180,45 @@ def test_cosine_permutation(toy_spatial: AnnData) -> None:
     assert "pvals" in lrdata.layers.keys()
 
     np.testing.assert_almost_equal(get_x(lrdata[:, "MIF^CD74_CXCR4"]).mean(), 0.32514292, decimal=6)
-    np.testing.assert_almost_equal(np.mean(get_layer(lrdata[:, "MIF^CD74_CXCR4"], "pvals")), 0.601228, decimal=4)
+    np.testing.assert_almost_equal(np.mean(get_layer(lrdata[:, "MIF^CD74_CXCR4"], "pvals")), 0.599986, decimal=4)
 
     interaction = lrdata.var[lrdata.var.index == "S100A9^ITGB2"]
     np.testing.assert_almost_equal(interaction["mean"].to_numpy(), 0.56016606)
     np.testing.assert_almost_equal(interaction["std"].to_numpy(), 0.33243373)
     np.testing.assert_almost_equal(interaction["morans"].to_numpy(), expected_gmorans)
-    np.testing.assert_almost_equal(interaction["morans_pvals"].to_numpy(), 0.85)
+    np.testing.assert_almost_equal(interaction["morans_pvals"].to_numpy(), 0.93)
     np.testing.assert_almost_equal(interaction["lee"].to_numpy(), expected_glee)
-    np.testing.assert_almost_equal(interaction["lee_pvals"].to_numpy(), 0.93)
+    np.testing.assert_almost_equal(interaction["lee_pvals"].to_numpy(), 0.97)
+
+
+@pytest.mark.parametrize("local_name", ["morans", "masked_spearman"])
+@pytest.mark.parametrize("mask_negatives", [False, True])
+def test_n_jobs_does_not_change_pvals(toy_spatial: AnnData, local_name: str, mask_negatives: bool) -> None:
+    """Each permutation draws from its own generator, so jobs and chunking leave every p-value unchanged.
+
+    `masked_spearman` densifies the weight above joblib's 1 MB memmap threshold, so workers get it read-only.
+    """
+    toy_spatial.layers["array"] = to_dense(get_raw_x(toy_spatial))
+    serial, parallel = (
+        as_anndata(
+            bivariate(
+                toy_spatial,
+                local_name=local_name,
+                global_name=["morans", "lee"],
+                resource_name="consensus",
+                n_perms=25,
+                mask_negatives=mask_negatives,
+                n_jobs=n_jobs,
+                use_raw=False,
+                layer="array",
+            )
+        )
+        for n_jobs in (1, 2)
+    )
+
+    np.testing.assert_array_equal(get_layer(parallel, "pvals"), get_layer(serial, "pvals"))
+    for column in ["morans_pvals", "lee_pvals"]:
+        np.testing.assert_array_equal(parallel.var[column], serial.var[column])
 
 
 def test_jaccard_pval_none_cats(toy_spatial: AnnData) -> None:

@@ -4,12 +4,13 @@ from typing import Protocol
 
 import numpy as np
 import pandas as pd
+from joblib import Parallel, delayed
 from scipy.sparse import csr_matrix
 from scipy.stats import norm
 from tqdm import tqdm
 
 from liana._core._common import _logg
-from liana.method.sp._utils import _spatialdm_weight_norm, _zscore
+from liana.method.sp._utils import _perm_rng_chunks, _spatialdm_weight_norm, _zscore
 
 type Weight = np.ndarray | csr_matrix
 """A spatial connectivity matrix; `_handle_connectivity` yields the sparse form."""
@@ -60,19 +61,15 @@ class GlobalFunction:
         n_perms: int,
         mask_negatives: bool,
         seed: int,
+        n_jobs: int,
         verbose: bool | None,
     ) -> np.ndarray:
-        rng = np.random.default_rng(seed)
-
-        # initialize mat /w n_perms * number of X->Y
-        idx = x_mat.shape[0]
-
-        # permutation mat /w n_permss x LR_n
-        perm_mat = np.zeros((n_perms, global_stat.shape[0]))
-
-        for perm in tqdm(range(n_perms), disable=not verbose):
-            _idx = rng.permutation(idx)
-            perm_mat[perm, :] = self.fun(x_mat=x_mat[_idx, :], y_mat=y_mat[_idx, :], weight=weight)
+        rng_chunks = _perm_rng_chunks(seed, n_perms, n_jobs)
+        chunk_stats = Parallel(n_jobs=n_jobs, return_as="generator_unordered")(
+            delayed(_permuted_stats)(self.fun, x_mat, y_mat, weight, rngs) for rngs in rng_chunks
+        )
+        # permutation mat /w n_perms x LR_n; row order is irrelevant to the counts below
+        perm_mat = np.vstack(list(tqdm(chunk_stats, total=len(rng_chunks), disable=not verbose)))
 
         if mask_negatives:
             global_pvals = 1 - (global_stat > perm_mat).sum(axis=0) / n_perms
@@ -114,6 +111,7 @@ class GlobalFunction:
         seed: int,
         n_perms: int | None,
         mask_negatives: bool,
+        n_jobs: int,
         verbose: bool | None,
     ) -> None:
         """
@@ -132,6 +130,8 @@ class GlobalFunction:
         %(seed)s
         %(n_perms)s
         %(mask_negatives)s
+        n_jobs
+            Number of joblib jobs for the permutations.
         %(verbose)s
 
         Raises
@@ -171,6 +171,7 @@ class GlobalFunction:
                 n_perms=n_perms,
                 mask_negatives=mask_negatives,
                 seed=seed,
+                n_jobs=n_jobs,
                 verbose=verbose,
             )
         elif n_perms == 0 and self.name == "morans":
@@ -182,6 +183,17 @@ class GlobalFunction:
 
         xy_stats[self.name] = global_stat
         xy_stats[self.pvals_name] = global_pvals
+
+
+def _permuted_stats(
+    fun: GlobalStat, x_mat: np.ndarray, y_mat: np.ndarray, weight: Weight, rngs: list[np.random.Generator]
+) -> np.ndarray:
+    """The global statistic of one row permutation per generator in `rngs`, one row per permutation."""
+    perm_stats = []
+    for rng in rngs:
+        idx = rng.permutation(x_mat.shape[0])
+        perm_stats.append(fun(x_mat=x_mat[idx, :], y_mat=y_mat[idx, :], weight=weight))
+    return np.stack(perm_stats)
 
 
 def _morans_stat(x_mat: np.ndarray, y_mat: np.ndarray, weight: Weight) -> np.ndarray:

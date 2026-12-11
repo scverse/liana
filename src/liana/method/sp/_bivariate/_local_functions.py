@@ -5,12 +5,14 @@ from typing import TYPE_CHECKING
 
 import numba as nb
 import numpy as np
+from joblib import Parallel, delayed
 from scipy.sparse import csr_matrix
 from scipy.stats import norm, rankdata
 from tqdm import tqdm
 
 from liana._core._common import _logg
 from liana.method.sp._bivariate._global_functions import Weight
+from liana.method.sp._utils import _perm_rng_chunks
 
 if TYPE_CHECKING:
     # `prange.__new__` returns a `range` but is unannotated
@@ -79,6 +81,7 @@ class LocalFunction:
         n_perms: int | None,
         seed: int,
         mask_negatives: bool,
+        n_jobs: int,
         verbose: bool | None,
     ) -> tuple[np.ndarray, np.ndarray | None]:
         """
@@ -95,6 +98,8 @@ class LocalFunction:
         %(n_perms)s
         %(seed)s
         %(mask_negatives)s
+        n_jobs
+            Number of joblib jobs for the permutations.
         %(verbose)s
 
         Returns
@@ -132,6 +137,7 @@ class LocalFunction:
                 n_perms=n_perms,
                 seed=seed,
                 mask_negatives=mask_negatives,
+                n_jobs=n_jobs,
                 verbose=verbose,
             )
         elif n_perms == 0:
@@ -158,23 +164,16 @@ class LocalFunction:
         n_perms: int,
         seed: int,
         mask_negatives: bool,
+        n_jobs: int,
         verbose: bool | None,
     ) -> np.ndarray:
-        rng = np.random.default_rng(seed)
-
-        spot_n = local_truth.shape[0]
-        xy_n = local_truth.shape[1]
-
-        local_pvals = np.zeros((spot_n, xy_n))
-
-        # shuffle the matrix
-        for _ in tqdm(range(n_perms), disable=not verbose):
-            _idx = rng.permutation(spot_n)
-            perm_score = self.fun(x_mat=x_mat[_idx, :], y_mat=y_mat[_idx, :], weight=weight)
-            if mask_negatives:
-                local_pvals += np.array(perm_score >= local_truth, dtype=int)
-            else:
-                local_pvals += np.array(np.abs(perm_score) >= np.abs(local_truth), dtype=int)
+        rng_chunks = _perm_rng_chunks(seed, n_perms, n_jobs)
+        # each job returns its exceedance counts, not the cells x interactions score of every permutation
+        chunk_counts = Parallel(n_jobs=n_jobs, return_as="generator_unordered")(
+            delayed(_exceedance_counts)(self.fun, x_mat, y_mat, weight, local_truth, rngs, mask_negatives)
+            for rngs in rng_chunks
+        )
+        local_pvals = sum(tqdm(chunk_counts, total=len(rng_chunks), disable=not verbose), np.zeros(local_truth.shape))
 
         return np.asarray(local_pvals / n_perms)
 
@@ -466,6 +465,27 @@ def _vectorized_jaccard(x_mat: np.ndarray, y_mat: np.ndarray, weight: Weight) ->
     denominator = weight @ np.maximum(x_mat, y_mat) + np.finfo(np.float32).eps
 
     return numerator / denominator
+
+
+def _exceedance_counts(
+    fun: LocalStat,
+    x_mat: np.ndarray,
+    y_mat: np.ndarray,
+    weight: Weight,
+    local_truth: np.ndarray,
+    rngs: list[np.random.Generator],
+    mask_negatives: bool,
+) -> np.ndarray:
+    """How often the local score of one row permutation per generator in `rngs` reaches `local_truth`, per cell and interaction."""
+    counts = np.zeros(local_truth.shape, dtype=np.int64)
+    for rng in rngs:
+        idx = rng.permutation(local_truth.shape[0])
+        perm_score = fun(x_mat=x_mat[idx, :], y_mat=y_mat[idx, :], weight=weight)
+        if mask_negatives:
+            counts += perm_score >= local_truth
+        else:
+            counts += np.abs(perm_score) >= np.abs(local_truth)
+    return counts
 
 
 def _local_morans(x_mat: np.ndarray, y_mat: np.ndarray, weight: Weight) -> np.ndarray:

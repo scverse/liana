@@ -198,6 +198,7 @@ def test_local_permutation_pvals(pval_mats: SimpleNamespace) -> None:
         n_perms=pval_mats.n_perms,
         seed=pval_mats.seed,
         mask_negatives=pval_mats.mask_negatives,
+        n_jobs=1,
         verbose=False,
     )
     assert pvals.shape == (10, 10)
@@ -236,6 +237,7 @@ def test_global_permutation_pvals(pval_mats: SimpleNamespace) -> None:
         n_perms=pval_mats.n_perms,
         mask_negatives=pval_mats.mask_negatives,
         weight=pval_mats.weight,
+        n_jobs=1,
         verbose=False,
     )
     assert pvals.shape == (10,)
@@ -267,6 +269,7 @@ def test_lee_matches_closed_form_on_asymmetric_weight() -> None:
         seed=0,
         n_perms=None,
         mask_negatives=False,
+        n_jobs=1,
         verbose=False,
     )
 

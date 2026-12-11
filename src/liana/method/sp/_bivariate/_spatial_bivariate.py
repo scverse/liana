@@ -59,6 +59,7 @@ class SpatialBivariate:
         add_categories: bool = False,
         n_perms: int | None = None,
         seed: int = V.seed,
+        n_jobs: int = 1,
         nz_prop: float = V.nz_prop,
         remove_self_interactions: bool = True,
         complex_sep: None | str = "_",
@@ -82,6 +83,10 @@ class SpatialBivariate:
         %(add_categories)s
         %(n_perms)s
         %(seed)s
+        n_jobs
+            Number of joblib jobs for the permutations (`n_perms > 0`). Each permutation draws
+            from its own generator spawned from `seed`, so results do not depend on `n_jobs`.
+            Each job holds its own copy of the permuted cells x interactions matrices.
         %(nz_prop)s
             Both features must pass the threshold to be considered in the analysis.
         remove_self_interactions
@@ -242,6 +247,7 @@ class SpatialBivariate:
                     seed=seed,
                     n_perms=n_perms,
                     mask_negatives=mask_negatives,
+                    n_jobs=n_jobs,
                     verbose=verbose,
                 )
 
@@ -269,6 +275,7 @@ class SpatialBivariate:
             seed=seed,
             n_perms=n_perms,
             mask_negatives=mask_negatives,
+            n_jobs=n_jobs,
             verbose=verbose,
         )
 
