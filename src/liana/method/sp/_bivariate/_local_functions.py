@@ -323,7 +323,7 @@ class LocalFunction:
         return cls.instances[name]
 
 
-@nb.njit(nb.float32[:](nb.float32[:]), cache=True)
+@nb.njit(cache=True)
 def _midranks(x: np.ndarray) -> np.ndarray:
     """Ranks with ties averaged, as in ``scipy.stats.rankdata(x, method="average")`` on finite input.
 
@@ -350,7 +350,7 @@ def _midranks(x: np.ndarray) -> np.ndarray:
     return ranks
 
 
-@nb.njit(nb.float32(nb.float32[:], nb.float32[:], nb.float32[:], nb.float32), cache=True)
+@nb.njit(cache=True)
 def _wcorr(x: np.ndarray, y: np.ndarray, w: np.ndarray, wsum: float) -> float:
 
     x = _midranks(x)
@@ -374,7 +374,8 @@ def _wcorr(x: np.ndarray, y: np.ndarray, w: np.ndarray, wsum: float) -> float:
     return corr
 
 
-@nb.njit(nb.float32[:, :](nb.float32[:, :], nb.float32[:, :], nb.float32[:, :]), parallel=True, cache=True)
+# no explicit signature: joblib workers get `weight` as a read-only memmap, which `float32[:, :]` rejects
+@nb.njit(parallel=True, cache=True)
 def _masked_spearman(x_mat: np.ndarray, y_mat: np.ndarray, weight: np.ndarray) -> np.ndarray:
     spot_n = x_mat.shape[0]
     xy_n = x_mat.shape[1]
