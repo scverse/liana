@@ -11,7 +11,7 @@ from scipy.sparse import csr_matrix, hstack, isspmatrix_csr
 from liana._core._constants import DefaultValues as V
 from liana._core._pipe_utils import prep_check_adata
 from liana._core._pipe_utils._pre import _choose_mtx_rep
-from liana._core._types import copy_aligned, get_obs, get_var
+from liana._core._types import _to_matrix, copy_aligned, get_obs, get_var
 from liana.multisample.mdata_to_anndata import mdata_to_anndata
 
 if TYPE_CHECKING:
@@ -103,7 +103,7 @@ def _handle_connectivity(adata: AnnData, connectivity_key: str) -> csr_matrix:
     """
     if connectivity_key not in adata.obsp.keys():
         raise ValueError(f"No connectivity matrix found in adata.obsp[{connectivity_key}]")
-    connectivity = adata.obsp[connectivity_key]
+    connectivity = _to_matrix(adata.obsp[connectivity_key], what=f"adata.obsp['{connectivity_key}']")
 
     if not isspmatrix_csr(connectivity) or (connectivity.dtype != np.float32):
         connectivity = csr_matrix(connectivity, dtype=np.float32)

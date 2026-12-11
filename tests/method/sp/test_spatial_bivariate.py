@@ -5,7 +5,7 @@ import pytest
 from anndata import AnnData
 from fast_array_utils.conv import to_dense
 from mudata import MuData
-from tests._helpers import as_anndata, get_layer, get_raw_x, get_x
+from tests._helpers import as_anndata, get_layer, get_obsp, get_raw_x, get_x
 
 from liana._core._constants import DefaultValues as V
 from liana.datasets._sample_anndata import generate_anndata
@@ -219,7 +219,7 @@ def test_jaccard_pval_none_cats(toy_spatial: AnnData) -> None:
 def test_bivar_product(mdata: MuData, interactions: list[tuple[str, str]]) -> None:
     from scipy.sparse import csr_matrix
 
-    conn = mdata.obsp["spatial_connectivities"]
+    conn = get_obsp(mdata, "spatial_connectivities")
     mdata.obsp["norm"] = csr_matrix(conn / conn.sum(axis=1))
     bdata = as_anndata(
         bivariate(

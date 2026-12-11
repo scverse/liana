@@ -34,7 +34,7 @@ def test_returns_new_object(adata: AnnData) -> None:
 
 
 def test_input_is_not_mutated(adata: AnnData) -> None:
-    original = adata.obsm["spatial"].copy()
+    original = get_coordinates(adata, "spatial").copy()
     expand_coordinates(adata, sample_key="sample", n_cols=2)
     np.testing.assert_array_equal(adata.obsm["spatial"], original)
     assert "spatial_original" not in adata.obsm
@@ -61,7 +61,7 @@ def test_row_order_is_preserved(adata: AnnData) -> None:
 def test_grid_layout_prevents_overlap(adata: AnnData) -> None:
     # 3 samples, 2 columns -> [(row=0, col=0), (row=0, col=1), (row=1, col=0)]
     expanded = expand_coordinates(adata, sample_key="sample", n_cols=2)
-    coords = expanded.obsm["spatial"]
+    coords = get_coordinates(expanded, "spatial")
     s = adata.obs["sample"].to_numpy()
     col0, col1, row1 = (coords[s == f"sample_{i}"] for i in range(3))
 
