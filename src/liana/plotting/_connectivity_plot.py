@@ -9,7 +9,7 @@ from liana._core._common import _logg
 from liana._core._constants import DefaultValues as V
 from liana._core._constants import Keys as K
 from liana._core._docs import d
-from liana._core._types import get_coordinates
+from liana._core._types import _to_matrix, get_coordinates
 
 
 @d.dedent
@@ -67,7 +67,7 @@ def connectivity(
     )
 
     coordinates = pd.DataFrame(get_coordinates(adata, spatial_key), index=adata.obs_names, columns=["x", "y"]).copy()
-    connectivities = adata.obsp[connectivity_key]
+    connectivities = _to_matrix(adata.obsp[connectivity_key], what=f"adata.obsp['{connectivity_key}']")
     if isinstance(connectivities, np.ndarray):
         coordinates["connectivity"] = connectivities[:, idx]
     else:

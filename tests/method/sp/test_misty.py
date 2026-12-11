@@ -156,7 +156,7 @@ def test_misty_custom(toy_spatial: AnnData) -> None:
     ydata = toy_spatial[:, -10:].copy()
     ydata.var.index = "y" + ydata.var.index
     intra = toy_spatial[:, 25:30].copy()
-    misty = MistyData({"intra": intra, "xdata": xdata, "ydata": ydata}, verbose=True)
+    misty = MistyData({"intra": intra, "xdata": xdata, "ydata": ydata})
     misty(model=RobustLinearModel, k_cv=25, seed=420)
 
     assert misty.uns["interactions"].shape == (120, 4)
@@ -178,7 +178,6 @@ def test_misty_nonaligned(toy_spatial: AnnData) -> None:
     misty = MistyData(
         {"intra": intra, "ydata": para},
         enforce_obs=False,  # NOTE: This is the key parameter
-        verbose=True,
     )
     misty(model=LinearModel, k_cv=3)
 

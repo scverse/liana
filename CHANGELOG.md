@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Compatibility with anndata 0.14 and mudata 0.4.2. Results are unchanged.
+  - `MistyData(verbose=)` now raises: `MuData` dropped the argument.
+  - `obsm`/`obsp`/`varm` arguments are typed with anndata's own value types (`ObsmValue` is now `AlignedArray | DataFrame`).
+  - `.obsp` connectivities (MISTy, `li.pl.connectivity`, spatial bivariate/inflow, `mdata_to_anndata`) and `layers["scaled"]` are narrowed to in-memory dense/CSR/CSC matrices, raising a clear `TypeError` for backed or lazy arrays.
+
+### Changed
+
+- Internal tooling: mypy runs on Python 3.14, as in anndata, so local and CI type checks agree; pre-commit hooks (#311) and `astral-sh/setup-uv` (#305) are bumped.
+
 ## 2.1.2 (24.11.2026)
 
 ### Fixed

@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 from anndata import AnnData
 from fast_array_utils.conv import to_dense
+from mudata import MuData
 from numpy.typing import NDArray
 from pandas import DataFrame
 from scipy.sparse import csr_matrix
@@ -119,6 +120,6 @@ def get_layer_csr(adata: AnnData, key: str) -> csr_matrix:
     return layer
 
 
-def get_obsp(adata: AnnData, key: str) -> NDArray[np.number]:
+def get_obsp(adata: AnnData | MuData, key: str) -> NDArray[np.number]:
     """``adata.obsp[key]`` as a dense array."""
     return to_dense(_to_matrix(adata.obsp[key], what=f"adata.obsp[{key!r}]"))
