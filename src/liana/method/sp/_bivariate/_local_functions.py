@@ -123,7 +123,9 @@ class LocalFunction:
         if ("masked" in self.name or norm_weight.shape[0] < 10000) and isinstance(norm_weight, csr_matrix):
             norm_weight = np.asarray(norm_weight.todense())
 
-        local_scores = self.fun(x_dense, y_dense, norm_weight)
+        # in the permutations' pool, observed and permuted scores share one BLAS thread count: the last bits of dense
+        # products depend on it, so exact ties between them then break as in a single process
+        local_scores = Parallel(n_jobs=n_jobs if n_perms else 1)([delayed(self.fun)(x_dense, y_dense, norm_weight)])[0]
 
         local_pvals: np.ndarray | None = None
         if n_perms is None:

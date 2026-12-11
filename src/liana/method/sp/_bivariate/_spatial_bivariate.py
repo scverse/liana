@@ -87,7 +87,10 @@ class SpatialBivariate:
         n_jobs
             Number of joblib jobs for the permutations (`n_perms > 0`). Each permutation draws
             from its own generator spawned from `seed`, so results do not depend on `n_jobs`.
-            Each job holds its own copy of the permuted cells x interactions matrices.
+            Jobs run with fewer BLAS threads (joblib's default, `cpu_count() // n_jobs`): below 10,000 cells
+            the weight is dense, and local `pearson` and `spearman` p-values can then shift by `1 / n_perms`
+            with the BLAS thread count, with or without `n_jobs`. Each job holds its own copy of the permuted
+            cells x interactions matrices.
             `-1` uses every CPU available to the process (`joblib.cpu_count()`, which respects SLURM
             allocations, unlike `os.cpu_count()`). More jobs than CPUs warns: jobs then share CPUs.
         %(nz_prop)s

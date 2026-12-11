@@ -4,8 +4,10 @@ import numpy as np
 import pytest
 from anndata import AnnData
 from fast_array_utils.conv import to_dense
+from joblib import cpu_count
 from mudata import MuData
 from tests._helpers import as_anndata, get_layer, get_raw_x, get_x
+from threadpoolctl import threadpool_limits
 
 from liana._core._constants import DefaultValues as V
 from liana.datasets._sample_anndata import generate_anndata
@@ -191,16 +193,20 @@ def test_cosine_permutation(toy_spatial: AnnData) -> None:
     np.testing.assert_almost_equal(interaction["lee_pvals"].to_numpy(), 0.97)
 
 
-@pytest.mark.parametrize("local_name", ["morans", "masked_spearman"])
+@pytest.mark.parametrize("local_name", ["morans", "spearman", "masked_spearman"])
 @pytest.mark.parametrize("mask_negatives", [False, True])
 def test_n_jobs_does_not_change_pvals(toy_spatial: AnnData, local_name: str, mask_negatives: bool) -> None:
     """Each permutation draws from its own generator, so jobs and chunking leave every p-value unchanged.
 
+    Compared at the workers' BLAS thread count (joblib's default, `cpu_count() // n_jobs`): with dense weights
+    (< 10,000 cells), the last bits of BLAS products, and so exact ties, follow the thread count, as on `main`.
     `masked_spearman` densifies the weight above joblib's 1 MB memmap threshold, so workers get it read-only.
     """
     toy_spatial.layers["array"] = to_dense(get_raw_x(toy_spatial))
-    serial, parallel = (
-        as_anndata(
+    n_jobs = 4
+
+    def run(jobs: int) -> AnnData:
+        return as_anndata(
             bivariate(
                 toy_spatial,
                 local_name=local_name,
@@ -208,13 +214,15 @@ def test_n_jobs_does_not_change_pvals(toy_spatial: AnnData, local_name: str, mas
                 resource_name="consensus",
                 n_perms=25,
                 mask_negatives=mask_negatives,
-                n_jobs=n_jobs,
+                n_jobs=jobs,
                 use_raw=False,
                 layer="array",
             )
         )
-        for n_jobs in (1, 2)
-    )
+
+    with threadpool_limits(limits=max(cpu_count() // n_jobs, 1), user_api="blas"):
+        serial = run(1)
+    parallel = run(n_jobs)
 
     np.testing.assert_array_equal(get_layer(parallel, "pvals"), get_layer(serial, "pvals"))
     for column in ["morans_pvals", "lee_pvals"]:

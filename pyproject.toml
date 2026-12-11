@@ -99,6 +99,7 @@ test = [
   "coverage>=7.10",
   "pytest>=8",
   "pytest-xdist",
+  "threadpoolctl>=3.1",
 ]
 doc = [
   "docutils>=0.8,!=0.18.*,!=0.19.*",
