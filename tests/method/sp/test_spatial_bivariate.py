@@ -221,6 +221,12 @@ def test_n_jobs_does_not_change_pvals(toy_spatial: AnnData, local_name: str, mas
         np.testing.assert_array_equal(parallel.var[column], serial.var[column])
 
 
+def test_n_jobs_above_cpu_count_warns(toy_spatial: AnnData, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("liana.method.sp._bivariate._spatial_bivariate.cpu_count", lambda: 1)
+    with pytest.warns(UserWarning, match=r"n_jobs=2 exceeds the CPUs available to this process \(1\)"):
+        bivariate(toy_spatial, local_name="cosine", resource_name="consensus", n_perms=2, n_jobs=2, use_raw=False)
+
+
 def test_jaccard_pval_none_cats(toy_spatial: AnnData) -> None:
     lrdata = as_anndata(
         bivariate(

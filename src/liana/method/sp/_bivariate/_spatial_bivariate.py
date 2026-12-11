@@ -5,6 +5,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from anndata import AnnData
+from joblib import cpu_count
 from mudata import MuData
 from scipy.sparse import csr_matrix
 
@@ -87,6 +88,8 @@ class SpatialBivariate:
             Number of joblib jobs for the permutations (`n_perms > 0`). Each permutation draws
             from its own generator spawned from `seed`, so results do not depend on `n_jobs`.
             Each job holds its own copy of the permuted cells x interactions matrices.
+            `-1` uses every CPU available to the process (`joblib.cpu_count()`, which respects SLURM
+            allocations, unlike `os.cpu_count()`). More jobs than CPUs warns: jobs then share CPUs.
         %(nz_prop)s
             Both features must pass the threshold to be considered in the analysis.
         remove_self_interactions
@@ -175,6 +178,15 @@ class SpatialBivariate:
             or (global_names is not None and not any(name == "morans" for name in global_names))
         ):
             raise ValueError("An analytical solution is currently available only for Moran's R")
+
+        if n_perms and n_jobs > cpu_count():
+            _logg(
+                f"n_jobs={n_jobs} exceeds the CPUs available to this process ({cpu_count()}): jobs share CPUs, "
+                "which slows the permutations, and each job adds its own copy of the permuted matrices to memory. "
+                "n_jobs=-1 uses all available CPUs.",
+                level="warn",
+                verbose=verbose,
+            )
 
         local_fn = None if local_name is None else LocalFunction._get_instance(name=local_name)
 
