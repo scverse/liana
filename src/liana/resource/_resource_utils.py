@@ -110,9 +110,13 @@ def generate_lr_geneset(
     receptor_source = receptor_key + "_" + source
 
     # assign weights to each entity
-    ligand_weights = _assign_entity_weights(resource, net, source=source, target=target, entity_key=ligand_key)
+    ligand_weights = _assign_entity_weights(
+        resource, net, source=source, target=target, weight=weight, entity_key=ligand_key
+    )
     ligand_weights.rename(columns={weight: ligand_weight, source: ligand_source}, inplace=True)
-    receptor_weights = _assign_entity_weights(resource, net, source=source, target=target, entity_key=receptor_key)
+    receptor_weights = _assign_entity_weights(
+        resource, net, source=source, target=target, weight=weight, entity_key=receptor_key
+    )
     receptor_weights.rename(columns={weight: receptor_weight, source: receptor_source}, inplace=True)
 
     # join weights to the the ligand-receptor resource

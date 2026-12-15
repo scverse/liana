@@ -8,9 +8,10 @@ import pandas as pd
 
 from liana._core._docs import d
 from liana._core._pipe_utils._pre import _choose_mtx_rep
-from liana._core._types import MatrixLike, ObsmValue, copy_aligned, get_x
+from liana._core._types import MatrixLike, ObsmValue, _to_matrix, copy_aligned, get_x
 
 if TYPE_CHECKING:
+    from anndata.typing import AlignedArray
     from mudata import MuData
 
 type _MatrixTransform = Callable[[MatrixLike], MatrixLike]
@@ -102,16 +103,20 @@ def mdata_to_anndata(
     if (idx < 0).any():
         raise ValueError("Some observations of the two modalities are absent from `mdata.obs_names`.")
 
-    def _take(value: ObsmValue, *, both_axes: bool = False) -> ObsmValue:
-        """Reorder ``value``'s rows -- and, for the square `obsp` entries, its columns -- by ``idx``."""
+    def _take(value: ObsmValue) -> ObsmValue:
+        """Reorder ``value``'s rows by ``idx``."""
         if isinstance(value, pd.DataFrame):
-            return value.iloc[idx, idx] if both_axes else value.iloc[idx]
-        return value[idx][:, idx] if both_axes else value[idx]
+            return value.iloc[idx]
+        return _to_matrix(value, what="mdata.obsm entry")[idx]
+
+    def _take_both(value: AlignedArray) -> MatrixLike:
+        """Reorder the rows and columns of a square `obsp` entry by ``idx``."""
+        return _to_matrix(value, what="mdata.obsp entry")[idx][:, idx]
 
     copy_aligned(
         adata,
         obsm={key: _take(value) for key, value in mdata.obsm.items()},
-        obsp={key: _take(value, both_axes=True) for key, value in mdata.obsp.items()},
+        obsp={key: _take_both(value) for key, value in mdata.obsp.items()},
     )
 
     return adata

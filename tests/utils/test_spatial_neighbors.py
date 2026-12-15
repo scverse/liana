@@ -4,8 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from anndata import AnnData
-from scipy.sparse import csr_matrix
-from tests._helpers import not_none
+from tests._helpers import get_obsp, not_none
 
 from liana.method import cellphonedb, natmi
 from liana.preprocessing.spatial_neighbors import spatial_neighbors, spatial_pair_proximity
@@ -16,10 +15,10 @@ def test_get_spatial_connectivities(toy_spatial: AnnData) -> None:
     np.testing.assert_equal(
         toy_spatial.obsp["spatial_connectivities"].shape, (toy_spatial.shape[0], toy_spatial.shape[0])
     )
-    np.testing.assert_almost_equal(toy_spatial.obsp["spatial_connectivities"].sum(), 4550.654013895928, decimal=4)
+    np.testing.assert_almost_equal(get_obsp(toy_spatial, "spatial_connectivities").sum(), 4550.654013895928, decimal=4)
 
     spatial_neighbors(adata=toy_spatial, bandwidth=100, set_diag=True, cutoff=0.1)
-    np.testing.assert_almost_equal(toy_spatial.obsp["spatial_connectivities"].sum(), 1802.332962418902, decimal=4)
+    np.testing.assert_almost_equal(get_obsp(toy_spatial, "spatial_connectivities").sum(), 1802.332962418902, decimal=4)
 
     conns = not_none(
         spatial_neighbors(adata=toy_spatial, bandwidth=100, kernel="linear", cutoff=0.1, set_diag=True, inplace=False)
@@ -227,13 +226,13 @@ def test_spatial_pair_proximity_unknown_groupby(toy_spatial: AnnData) -> None:
 def test_reference_warns_that_obsp_is_left_stale(toy_spatial: AnnData) -> None:
     """A `reference=` graph goes to `.obsm`; methods reading `.obsp` would silently reuse the old one."""
     spatial_neighbors(adata=toy_spatial, bandwidth=200, cutoff=0.1)
-    before = csr_matrix(toy_spatial.obsp["spatial_connectivities"]).toarray()
+    before = get_obsp(toy_spatial, "spatial_connectivities")
 
     reference = np.asarray(toy_spatial.obsm["spatial"])[:10]
     with pytest.warns(UserWarning, match="already exists and is left unchanged"):
         spatial_neighbors(adata=toy_spatial, bandwidth=200, cutoff=0.1, reference=reference)
 
     # the warning is about a real hazard: `.obsp` is genuinely untouched
-    after = csr_matrix(toy_spatial.obsp["spatial_connectivities"]).toarray()
+    after = get_obsp(toy_spatial, "spatial_connectivities")
     np.testing.assert_array_equal(after, before)
     assert toy_spatial.obsm["spatial_connectivities"].shape == (toy_spatial.n_obs, 10)

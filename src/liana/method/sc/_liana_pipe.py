@@ -27,7 +27,7 @@ from liana._core._pipe_utils._get_mean_perms import (
     _trimean,
 )
 from liana._core._pipe_utils._pre import _choose_mtx_rep
-from liana._core._types import get_obs, get_x, scale_matrix
+from liana._core._types import _to_matrix, get_obs, get_x, scale_matrix
 from liana.multisample.mdata_to_anndata import mdata_to_anndata
 from liana.preprocessing.spatial_neighbors import spatial_pair_proximity
 from liana.resource._reassemble_complexes import _explode_complexes, _filter_reassemble_complexes
@@ -545,7 +545,7 @@ def _get_lr(
         temp = adata[get_obs(adata)[I.label].isin([label])]
         dedict[label]["means"] = np.asarray(_choose_mtx_rep(temp).mean(axis=0)).ravel()
         if connectome_flag:
-            dedict[label]["zscores"] = temp.layers["scaled"].mean(axis=0)
+            dedict[label]["zscores"] = _to_matrix(temp.layers["scaled"], what="layers['scaled']").mean(axis=0)
         if logfc_flag:
             dedict[label]["logfc"] = _calc_log2fc(adata, label)
         if isinstance(mat_max, np.float32):  # cellchat flag
@@ -583,8 +583,9 @@ def _sum_means(lr_res: pd.DataFrame, what: str, on: list[str]) -> pd.DataFrame:
 
 def _calc_log2fc(adata: AnnData, label: str) -> np.ndarray:
     # Get subject vs rest cells
-    subject = adata[adata.obs[I.label].isin([label])]
-    rest = adata[~adata.obs[I.label].isin([label])]
+    obs = get_obs(adata)
+    subject = adata[obs[I.label].isin([label])]
+    rest = adata[~obs[I.label].isin([label])]
 
     if rest.n_obs == 0:
         raise ValueError(

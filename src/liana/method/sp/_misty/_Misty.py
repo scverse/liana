@@ -143,7 +143,9 @@ class MistyData(MuData):
         view = self._view(view_name)
         X = get_x(view)
         if self.enforce_obs:
-            connectivities = view.obsp[f"{self.spatial_key}_connectivities"]
+            connectivities = _to_matrix(
+                view.obsp[f"{self.spatial_key}_connectivities"], what=f"obsp['{self.spatial_key}_connectivities']"
+            )
             view.layers["weighted"] = _to_matrix(connectivities @ X, what="weighted layer")
         else:
             weights = _to_matrix(view.obsm[f"{self.spatial_key}_connectivities"], what="spatial connectivities").T

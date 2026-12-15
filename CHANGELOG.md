@@ -6,10 +6,18 @@
 
 - `li.mt.bivariate(n_jobs=...)` runs the permutations (`n_perms`) of global and local p-values in parallel with joblib (default `n_jobs=1`), in one chunk per job. Each permutation draws from its own generator spawned from `seed`, as in squidpy's `spatial_autocorr`, so p-values do not depend on `n_jobs`. Exception, as without `n_jobs`: below 10,000 cells local `pearson` and `spearman` p-values follow the BLAS thread count, which each job lowers to `cpu_count() // n_jobs`. Each job holds its own permuted copies of the cells x interactions matrices, so memory grows with `n_jobs` (peak RSS 13.5 GiB serial, 58.6 GiB with 8 jobs, on 243,655 cells x 1.03M edges x 760 pairs); more jobs than the CPUs available to the process (`joblib.cpu_count()`) warns. Global Moran's R and local cosine, 100 permutations, 8 CPUs: 1229 s to 441 s with 4 jobs (2.8x) and 324 s with 8 (3.8x) on 243,655 cells x 1.03M edges x 760 pairs; 4165 s to 1129 s (3.7x) and 680 s (6.1x) on 244,608 cells x 31.44M edges x 760 pairs.
 
+### Fixed
+
+- Compatibility with anndata 0.14 and mudata 0.4.2. Results are unchanged.
+  - `MistyData(verbose=)` now raises: `MuData` dropped the argument.
+  - `obsm`/`obsp`/`varm` arguments are typed with anndata's own value types (`ObsmValue` is now `AlignedArray | DataFrame`).
+  - `.obsp` connectivities (MISTy, `li.pl.connectivity`, spatial bivariate/inflow, `mdata_to_anndata`) and `layers["scaled"]` are narrowed to in-memory dense/CSR/CSC matrices, raising a clear `TypeError` for backed or lazy arrays.
+
 ### Changed
 
 - Permutation p-values of `li.mt.bivariate` differ from 2.1.2 for the same `seed`: each permutation now draws from its own spawned generator instead of one sequential stream.
 - `joblib>=1.4` is a declared dependency (was transitive through scanpy).
+- Internal tooling: mypy runs on Python 3.14, as in anndata, so local and CI type checks agree; pre-commit hooks (#311) and `astral-sh/setup-uv` (#305) are bumped.
 
 ## 2.1.2 (24.11.2026)
 

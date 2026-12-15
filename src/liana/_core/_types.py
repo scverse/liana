@@ -18,18 +18,17 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from anndata import AnnData
+    from anndata.typing import AlignedArray
     from mudata import MuData
 
 
 type MatrixLike = NDArray[np.number] | CSBase
 """An expression matrix, dense or sparse -- the only shapes liana operates on."""
 
-type ObsmValue = pd.DataFrame | NDArray[np.generic] | CSBase
-"""A value :attr:`~anndata.AnnData.obsm` can hold.
+type ObsmValue = AlignedArray | pd.DataFrame
+"""A value :attr:`~anndata.AnnData.obsm` or :attr:`~anndata.AnnData.varm` can hold -- anndata\'s own value type for them.
 
-anndata\'s public `AxisStorable` is wider than this (it also covers `uns`, so it
-admits scalars, lists and dicts), while the `obsm` setter itself accepts only
-frames and arrays.
+:attr:`~anndata.AnnData.obsp` holds only :data:`anndata.typing.AlignedArray`, without frames.
 """
 
 
@@ -81,7 +80,7 @@ def copy_aligned(
     target: AnnData,
     *,
     obsm: Mapping[str, ObsmValue] | None = None,
-    obsp: Mapping[str, ObsmValue] | None = None,
+    obsp: Mapping[str, AlignedArray] | None = None,
     varm: Mapping[str, ObsmValue] | None = None,
 ) -> None:
     """Copy ``obsm``/``obsp``/``varm`` entries onto an already-built ``target``.
