@@ -22,12 +22,9 @@ if TYPE_CHECKING:
 
 def _perm_rng_chunks(seed: int, n_perms: int, n_jobs: int) -> list[list[np.random.Generator]]:
     """
-    One generator per permutation, spawned from `seed`, split into chunks for `n_jobs` joblib workers.
+    One generator per permutation, spawned from `seed`, split into one chunk per worker.
 
-    Each permutation draws its own row order, so p-values do not depend on `n_jobs` or chunking,
-    as in squidpy's `spatial_autocorr`. One chunk per worker, as squidpy's `parallelize`: ten chunks
-    per worker ran 1.9x slower (8 jobs, 40 permutations). A single job runs in-process and keeps
-    one chunk per permutation for the progress bar.
+    A single job keeps one chunk per permutation for the progress bar.
     """
     rngs = np.random.default_rng(seed).spawn(n_perms)
     n_workers = int(effective_n_jobs(n_jobs))

@@ -66,7 +66,7 @@ class GlobalFunction:
     ) -> np.ndarray:
         rng_chunks = _perm_rng_chunks(seed, n_perms, n_jobs)
         chunk_stats = Parallel(n_jobs=n_jobs, return_as="generator_unordered")(
-            delayed(_permuted_stats)(self.fun, x_mat, y_mat, weight, rngs) for rngs in rng_chunks
+            delayed(_perm_stats)(self.fun, x_mat, y_mat, weight, rngs) for rngs in rng_chunks
         )
         # permutation mat /w n_perms x LR_n; row order is irrelevant to the counts below
         perm_mat = np.vstack(list(tqdm(chunk_stats, total=len(rng_chunks), disable=not verbose)))
@@ -131,7 +131,7 @@ class GlobalFunction:
         %(n_perms)s
         %(mask_negatives)s
         n_jobs
-            Number of joblib jobs for the permutations.
+            Number of parallel jobs for the permutations.
         %(verbose)s
 
         Raises
@@ -185,7 +185,7 @@ class GlobalFunction:
         xy_stats[self.pvals_name] = global_pvals
 
 
-def _permuted_stats(
+def _perm_stats(
     fun: GlobalStat, x_mat: np.ndarray, y_mat: np.ndarray, weight: Weight, rngs: list[np.random.Generator]
 ) -> np.ndarray:
     """The global statistic of one row permutation per generator in `rngs`, one row per permutation."""

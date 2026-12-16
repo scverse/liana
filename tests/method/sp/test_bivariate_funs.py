@@ -191,6 +191,7 @@ def test_local_permutation_pvals(pval_mats: SimpleNamespace) -> None:
     local_truth = pval_mats.rng.normal(size=(10, 10))
 
     pvals = local_morans._permutation_pvals(
+        fun=local_morans.fun,
         x_mat=pval_mats.x_mat,
         y_mat=pval_mats.y_mat,
         local_truth=local_truth,

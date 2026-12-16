@@ -1,13 +1,12 @@
 from itertools import product
+from typing import Any
 
 import numpy as np
 import pytest
 from anndata import AnnData
 from fast_array_utils.conv import to_dense
-from joblib import cpu_count
 from mudata import MuData
 from tests._helpers import as_anndata, get_layer, get_obsp, get_raw_x, get_x
-from threadpoolctl import threadpool_limits  # type: ignore[import-untyped]
 
 from liana._core._constants import DefaultValues as V
 from liana.datasets._sample_anndata import generate_anndata
@@ -196,43 +195,23 @@ def test_cosine_permutation(toy_spatial: AnnData) -> None:
 @pytest.mark.parametrize("local_name", ["morans", "spearman", "masked_spearman"])
 @pytest.mark.parametrize("mask_negatives", [False, True])
 def test_n_jobs_does_not_change_pvals(toy_spatial: AnnData, local_name: str, mask_negatives: bool) -> None:
-    """Each permutation draws from its own generator, so jobs and chunking leave every p-value unchanged.
-
-    Compared at the workers' BLAS thread count (joblib's default, `cpu_count() // n_jobs`): with dense weights
-    (< 10,000 cells), the last bits of BLAS products, and so exact ties, follow the thread count, as on `main`.
-    `masked_spearman` densifies the weight above joblib's 1 MB memmap threshold, so workers get it read-only.
-    """
+    """P-values do not depend on `n_jobs`."""
     toy_spatial.layers["array"] = to_dense(get_raw_x(toy_spatial))
-    n_jobs = 4
-
-    def run(jobs: int) -> AnnData:
-        return as_anndata(
-            bivariate(
-                toy_spatial,
-                local_name=local_name,
-                global_name=["morans", "lee"],
-                resource_name="consensus",
-                n_perms=25,
-                mask_negatives=mask_negatives,
-                n_jobs=jobs,
-                use_raw=False,
-                layer="array",
-            )
-        )
-
-    with threadpool_limits(limits=max(cpu_count() // n_jobs, 1), user_api="blas"):
-        serial = run(1)
-    parallel = run(n_jobs)
+    kwargs: dict[str, Any] = {
+        "local_name": local_name,
+        "global_name": ["morans", "lee"],
+        "resource_name": "consensus",
+        "n_perms": 25,
+        "mask_negatives": mask_negatives,
+        "use_raw": False,
+        "layer": "array",
+    }
+    serial = as_anndata(bivariate(toy_spatial, n_jobs=1, **kwargs))
+    parallel = as_anndata(bivariate(toy_spatial, n_jobs=2, **kwargs))
 
     np.testing.assert_array_equal(get_layer(parallel, "pvals"), get_layer(serial, "pvals"))
     for column in ["morans_pvals", "lee_pvals"]:
         np.testing.assert_array_equal(parallel.var[column], serial.var[column])
-
-
-def test_n_jobs_above_cpu_count_warns(toy_spatial: AnnData, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("liana.method.sp._bivariate._spatial_bivariate.cpu_count", lambda: 1)
-    with pytest.warns(UserWarning, match=r"n_jobs=2 exceeds the CPUs available to this process \(1\)"):
-        bivariate(toy_spatial, local_name="cosine", resource_name="consensus", n_perms=2, n_jobs=2, use_raw=False)
 
 
 def test_jaccard_pval_none_cats(toy_spatial: AnnData) -> None:

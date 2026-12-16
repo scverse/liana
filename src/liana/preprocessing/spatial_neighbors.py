@@ -213,6 +213,8 @@ def spatial_neighbors(
             raise RuntimeError(f"built {spot_n} rows of connectivities for {adata.shape[0]} observations.")
     if spot_n > 1000:
         dist = dist.astype(np.float32)
+    # the cutoff (and `set_diag=False`, `zoi`) zeroes entries without removing them
+    dist.eliminate_zeros()
 
     if inplace:
         if reference is not None:

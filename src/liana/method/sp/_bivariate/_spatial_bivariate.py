@@ -5,7 +5,6 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from anndata import AnnData
-from joblib import cpu_count
 from mudata import MuData
 from scipy.sparse import csr_matrix
 
@@ -80,19 +79,14 @@ class SpatialBivariate:
         %(resource)s
         %(interactions)s
         %(connectivity_key)s
+            Weights are kept sparse, so nearly dense ones (hundreds of neighbours per cell or more) are slow.
         %(mask_negatives)s
         %(add_categories)s
         %(n_perms)s
         %(seed)s
         n_jobs
-            Number of joblib jobs for the permutations (`n_perms > 0`). Each permutation draws
-            from its own generator spawned from `seed`, so results do not depend on `n_jobs`.
-            Jobs run with fewer BLAS threads (joblib's default, `cpu_count() // n_jobs`): below 10,000 cells
-            the weight is dense, and local `pearson` and `spearman` p-values can then shift by `1 / n_perms`
-            with the BLAS thread count, with or without `n_jobs`. Each job holds its own copy of the permuted
-            cells x interactions matrices.
-            `-1` uses every CPU available to the process (`joblib.cpu_count()`, which respects SLURM
-            allocations, unlike `os.cpu_count()`). More jobs than CPUs warns: jobs then share CPUs.
+            Number of parallel jobs for the permutations (`n_perms > 0`); `-1` uses all available CPUs.
+            P-values do not depend on `n_jobs`. Memory grows with each job.
         %(nz_prop)s
             Both features must pass the threshold to be considered in the analysis.
         remove_self_interactions
@@ -182,15 +176,6 @@ class SpatialBivariate:
         ):
             raise ValueError("An analytical solution is currently available only for Moran's R")
 
-        if n_perms and n_jobs > cpu_count():
-            _logg(
-                f"n_jobs={n_jobs} exceeds the CPUs available to this process ({cpu_count()}): jobs share CPUs, "
-                "which slows the permutations, and each job adds its own copy of the permuted matrices to memory. "
-                "n_jobs=-1 uses all available CPUs.",
-                level="warn",
-                verbose=verbose,
-            )
-
         local_fn = None if local_name is None else LocalFunction._get_instance(name=local_name)
 
         _check_instance(mdata)  # raises for anything other than AnnData/MuData
@@ -208,6 +193,11 @@ class SpatialBivariate:
             verbose=verbose,
         )
         weight = _handle_connectivity(adata=adata, connectivity_key=connectivity_key)
+        # own canonical copy: results must not depend on the stored order, duplicates or zeros of the weight,
+        # and the caller's `.obsp` is never mutated
+        weight = weight.copy()
+        weight.sum_duplicates()
+        weight.eliminate_zeros()
 
         if complex_sep is not None:
             adata = _add_complexes_to_var(

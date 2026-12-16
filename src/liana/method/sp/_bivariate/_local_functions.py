@@ -99,7 +99,7 @@ class LocalFunction:
         %(seed)s
         %(mask_negatives)s
         n_jobs
-            Number of joblib jobs for the permutations.
+            Number of parallel jobs for the permutations.
         %(verbose)s
 
         Returns
@@ -120,18 +120,24 @@ class LocalFunction:
             x_dense = x_mat.toarray() if isinstance(x_mat, csr_matrix) else x_mat
             y_dense = y_mat.toarray() if isinstance(y_mat, csr_matrix) else y_mat
 
-        if ("masked" in self.name or norm_weight.shape[0] < 10000) and isinstance(norm_weight, csr_matrix):
+        if "masked" in self.name and isinstance(norm_weight, csr_matrix):
             norm_weight = np.asarray(norm_weight.todense())
 
-        # in the permutations' pool, observed and permuted scores share one BLAS thread count: the last bits of dense
-        # products depend on it, so exact ties between them then break as in a single process
-        local_scores = Parallel(n_jobs=n_jobs if n_perms else 1)([delayed(self.fun)(x_dense, y_dense, norm_weight)])[0]
+        fun = self.fun
+        if self.name == "spearman" and n_perms:
+            # ranks are invariant to permuting the cells: rank once, then correlate the ranks
+            x_dense = rankdata(x_dense, axis=0)
+            y_dense = rankdata(y_dense, axis=0)
+            fun = _vectorized_pearson
+
+        local_scores = fun(x_dense, y_dense, norm_weight)
 
         local_pvals: np.ndarray | None = None
         if n_perms is None:
             local_pvals = None
         elif n_perms > 0:
             local_pvals = self._permutation_pvals(
+                fun=fun,
                 x_mat=x_dense,
                 y_mat=y_dense,
                 weight=norm_weight,
@@ -159,6 +165,7 @@ class LocalFunction:
 
     def _permutation_pvals(
         self,
+        fun: LocalStat,
         x_mat: np.ndarray,
         y_mat: np.ndarray,
         weight: Weight,
@@ -170,14 +177,15 @@ class LocalFunction:
         verbose: bool | None,
     ) -> np.ndarray:
         rng_chunks = _perm_rng_chunks(seed, n_perms, n_jobs)
-        # each job returns its exceedance counts, not the cells x interactions score of every permutation
+        # each job returns its counts, not the cells x interactions score of every permutation
         chunk_counts = Parallel(n_jobs=n_jobs, return_as="generator_unordered")(
-            delayed(_exceedance_counts)(self.fun, x_mat, y_mat, weight, local_truth, rngs, mask_negatives)
-            for rngs in rng_chunks
+            delayed(_perm_counts)(fun, x_mat, y_mat, weight, local_truth, rngs, mask_negatives) for rngs in rng_chunks
         )
-        local_pvals = sum(tqdm(chunk_counts, total=len(rng_chunks), disable=not verbose), np.zeros(local_truth.shape))
+        counts = np.zeros(local_truth.shape, dtype=np.min_scalar_type(n_perms))
+        for chunk in tqdm(chunk_counts, total=len(rng_chunks), disable=not verbose):
+            counts += chunk
 
-        return np.asarray(local_pvals / n_perms)
+        return np.asarray(counts / n_perms)
 
     def _zscore_pvals(
         self,
@@ -469,7 +477,11 @@ def _vectorized_jaccard(x_mat: np.ndarray, y_mat: np.ndarray, weight: Weight) ->
     return numerator / denominator
 
 
-def _exceedance_counts(
+_PERM_BLOCK_SIZE = 2**26
+"""Cells x interactions scored per call within a permutation."""
+
+
+def _perm_counts(
     fun: LocalStat,
     x_mat: np.ndarray,
     y_mat: np.ndarray,
@@ -478,15 +490,22 @@ def _exceedance_counts(
     rngs: list[np.random.Generator],
     mask_negatives: bool,
 ) -> np.ndarray:
-    """How often the local score of one row permutation per generator in `rngs` reaches `local_truth`, per cell and interaction."""
-    counts = np.zeros(local_truth.shape, dtype=np.int64)
+    """Number of permutations with a score at least as extreme as the observed, per cell and interaction."""
+    n_cells, n_vars = local_truth.shape
+    counts = np.zeros(local_truth.shape, dtype=np.min_scalar_type(len(rngs)))
+    block = max(1, _PERM_BLOCK_SIZE // max(n_cells, 1))
     for rng in rngs:
-        idx = rng.permutation(local_truth.shape[0])
-        perm_score = fun(x_mat=x_mat[idx, :], y_mat=y_mat[idx, :], weight=weight)
-        if mask_negatives:
-            counts += perm_score >= local_truth
-        else:
-            counts += np.abs(perm_score) >= np.abs(local_truth)
+        idx = rng.permutation(n_cells)
+        # the statistics are column-wise, so blocks of interactions bound the temporaries
+        for start in range(0, n_vars, block):
+            cols = slice(start, start + block)
+            perm_score = fun(x_mat=x_mat[idx, cols], y_mat=y_mat[idx, cols], weight=weight)
+            truth = local_truth[:, cols]
+            if not mask_negatives:
+                np.abs(perm_score, out=perm_score)
+                # per block: no cells x interactions copy of the observed scores in each job
+                truth = np.abs(truth)
+            counts[:, cols] += perm_score >= truth
     return counts
 
 
