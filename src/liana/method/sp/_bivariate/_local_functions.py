@@ -5,12 +5,14 @@ from typing import TYPE_CHECKING
 
 import numba as nb
 import numpy as np
+from joblib import Parallel, delayed
 from scipy.sparse import csr_matrix
 from scipy.stats import norm, rankdata
 from tqdm import tqdm
 
 from liana._core._common import _logg
 from liana.method.sp._bivariate._global_functions import Weight
+from liana.method.sp._utils import _perm_rng_chunks
 
 if TYPE_CHECKING:
     # `prange.__new__` returns a `range` but is unannotated
@@ -79,6 +81,7 @@ class LocalFunction:
         n_perms: int | None,
         seed: int,
         mask_negatives: bool,
+        n_jobs: int,
         verbose: bool | None,
     ) -> tuple[np.ndarray, np.ndarray | None]:
         """
@@ -95,6 +98,8 @@ class LocalFunction:
         %(n_perms)s
         %(seed)s
         %(mask_negatives)s
+        n_jobs
+            Number of parallel jobs for the permutations.
         %(verbose)s
 
         Returns
@@ -115,16 +120,24 @@ class LocalFunction:
             x_dense = x_mat.toarray() if isinstance(x_mat, csr_matrix) else x_mat
             y_dense = y_mat.toarray() if isinstance(y_mat, csr_matrix) else y_mat
 
-        if ("masked" in self.name or norm_weight.shape[0] < 10000) and isinstance(norm_weight, csr_matrix):
+        if "masked" in self.name and isinstance(norm_weight, csr_matrix):
             norm_weight = np.asarray(norm_weight.todense())
 
-        local_scores = self.fun(x_dense, y_dense, norm_weight)
+        fun = self.fun
+        if self.name == "spearman" and n_perms:
+            # ranks are invariant to permuting the cells: rank once, then correlate the ranks
+            x_dense = rankdata(x_dense, axis=0)
+            y_dense = rankdata(y_dense, axis=0)
+            fun = _vectorized_pearson
+
+        local_scores = fun(x_dense, y_dense, norm_weight)
 
         local_pvals: np.ndarray | None = None
         if n_perms is None:
             local_pvals = None
         elif n_perms > 0:
             local_pvals = self._permutation_pvals(
+                fun=fun,
                 x_mat=x_dense,
                 y_mat=y_dense,
                 weight=norm_weight,
@@ -132,6 +145,7 @@ class LocalFunction:
                 n_perms=n_perms,
                 seed=seed,
                 mask_negatives=mask_negatives,
+                n_jobs=n_jobs,
                 verbose=verbose,
             )
         elif n_perms == 0:
@@ -151,6 +165,7 @@ class LocalFunction:
 
     def _permutation_pvals(
         self,
+        fun: LocalStat,
         x_mat: np.ndarray,
         y_mat: np.ndarray,
         weight: Weight,
@@ -158,25 +173,19 @@ class LocalFunction:
         n_perms: int,
         seed: int,
         mask_negatives: bool,
+        n_jobs: int,
         verbose: bool | None,
     ) -> np.ndarray:
-        rng = np.random.default_rng(seed)
+        rng_chunks = _perm_rng_chunks(seed, n_perms, n_jobs)
+        # each job returns its counts, not the cells x interactions score of every permutation
+        chunk_counts = Parallel(n_jobs=n_jobs, return_as="generator_unordered")(
+            delayed(_perm_counts)(fun, x_mat, y_mat, weight, local_truth, rngs, mask_negatives) for rngs in rng_chunks
+        )
+        counts = np.zeros(local_truth.shape, dtype=np.min_scalar_type(n_perms))
+        for chunk in tqdm(chunk_counts, total=len(rng_chunks), disable=not verbose):
+            counts += chunk
 
-        spot_n = local_truth.shape[0]
-        xy_n = local_truth.shape[1]
-
-        local_pvals = np.zeros((spot_n, xy_n))
-
-        # shuffle the matrix
-        for _ in tqdm(range(n_perms), disable=not verbose):
-            _idx = rng.permutation(spot_n)
-            perm_score = self.fun(x_mat=x_mat[_idx, :], y_mat=y_mat[_idx, :], weight=weight)
-            if mask_negatives:
-                local_pvals += np.array(perm_score >= local_truth, dtype=int)
-            else:
-                local_pvals += np.array(np.abs(perm_score) >= np.abs(local_truth), dtype=int)
-
-        return np.asarray(local_pvals / n_perms)
+        return np.asarray(counts / n_perms)
 
     def _zscore_pvals(
         self,
@@ -323,7 +332,7 @@ class LocalFunction:
         return cls.instances[name]
 
 
-@nb.njit(nb.float32[:](nb.float32[:]), cache=True)
+@nb.njit(cache=True)
 def _midranks(x: np.ndarray) -> np.ndarray:
     """Ranks with ties averaged, as in ``scipy.stats.rankdata(x, method="average")`` on finite input.
 
@@ -350,7 +359,7 @@ def _midranks(x: np.ndarray) -> np.ndarray:
     return ranks
 
 
-@nb.njit(nb.float32(nb.float32[:], nb.float32[:], nb.float32[:], nb.float32), cache=True)
+@nb.njit(cache=True)
 def _wcorr(x: np.ndarray, y: np.ndarray, w: np.ndarray, wsum: float) -> float:
 
     x = _midranks(x)
@@ -374,7 +383,8 @@ def _wcorr(x: np.ndarray, y: np.ndarray, w: np.ndarray, wsum: float) -> float:
     return corr
 
 
-@nb.njit(nb.float32[:, :](nb.float32[:, :], nb.float32[:, :], nb.float32[:, :]), parallel=True, cache=True)
+# no explicit signature: joblib workers get `weight` as a read-only memmap, which `float32[:, :]` rejects
+@nb.njit(parallel=True, cache=True)
 def _masked_spearman(x_mat: np.ndarray, y_mat: np.ndarray, weight: np.ndarray) -> np.ndarray:
     spot_n = x_mat.shape[0]
     xy_n = x_mat.shape[1]
@@ -465,6 +475,38 @@ def _vectorized_jaccard(x_mat: np.ndarray, y_mat: np.ndarray, weight: Weight) ->
     denominator = weight @ np.maximum(x_mat, y_mat) + np.finfo(np.float32).eps
 
     return numerator / denominator
+
+
+_PERM_BLOCK_SIZE = 2**26
+"""Cells x interactions scored per call within a permutation."""
+
+
+def _perm_counts(
+    fun: LocalStat,
+    x_mat: np.ndarray,
+    y_mat: np.ndarray,
+    weight: Weight,
+    local_truth: np.ndarray,
+    rngs: list[np.random.Generator],
+    mask_negatives: bool,
+) -> np.ndarray:
+    """Number of permutations with a score at least as extreme as the observed, per cell and interaction."""
+    n_cells, n_vars = local_truth.shape
+    counts = np.zeros(local_truth.shape, dtype=np.min_scalar_type(len(rngs)))
+    block = max(1, _PERM_BLOCK_SIZE // max(n_cells, 1))
+    for rng in rngs:
+        idx = rng.permutation(n_cells)
+        # the statistics are column-wise, so blocks of interactions bound the temporaries
+        for start in range(0, n_vars, block):
+            cols = slice(start, start + block)
+            perm_score = fun(x_mat=x_mat[idx, cols], y_mat=y_mat[idx, cols], weight=weight)
+            truth = local_truth[:, cols]
+            if not mask_negatives:
+                np.abs(perm_score, out=perm_score)
+                # per block: no cells x interactions copy of the observed scores in each job
+                truth = np.abs(truth)
+            counts[:, cols] += perm_score >= truth
+    return counts
 
 
 def _local_morans(x_mat: np.ndarray, y_mat: np.ndarray, weight: Weight) -> np.ndarray:

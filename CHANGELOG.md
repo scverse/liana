@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- `li.mt.bivariate(n_jobs=...)` runs the permutations of global and local p-values in parallel with joblib (default `n_jobs=1`). P-values do not depend on `n_jobs`; memory grows with each job.
+
 ### Fixed
 
 - Compatibility with anndata 0.14 and mudata 0.4.2. Results are unchanged.
@@ -11,6 +15,11 @@
 
 ### Changed
 
+- Permutation p-values of `li.mt.bivariate` differ from 2.1.2 for the same `seed`: each permutation now draws from its own generator.
+- `li.mt.bivariate` keeps spatial weights sparse at every size (previously dense below 10,000 cells).
+- `li.mt.bivariate` results no longer depend on the stored order, duplicates or explicit zeros of the spatial weights, and `.obsp` is never modified.
+- `spatial_neighbors` no longer stores explicit zeros.
+- `joblib>=1.4` is a declared dependency.
 - Internal tooling: mypy runs on Python 3.14, as in anndata, so local and CI type checks agree; pre-commit hooks (#311) and `astral-sh/setup-uv` (#305) are bumped.
 
 ## 2.1.2 (24.11.2026)

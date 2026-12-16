@@ -59,6 +59,7 @@ class SpatialBivariate:
         add_categories: bool = False,
         n_perms: int | None = None,
         seed: int = V.seed,
+        n_jobs: int = 1,
         nz_prop: float = V.nz_prop,
         remove_self_interactions: bool = True,
         complex_sep: None | str = "_",
@@ -78,10 +79,14 @@ class SpatialBivariate:
         %(resource)s
         %(interactions)s
         %(connectivity_key)s
+            Weights are kept sparse, so nearly dense ones (hundreds of neighbours per cell or more) are slow.
         %(mask_negatives)s
         %(add_categories)s
         %(n_perms)s
         %(seed)s
+        n_jobs
+            Number of parallel jobs for the permutations (`n_perms > 0`); `-1` uses all available CPUs.
+            P-values do not depend on `n_jobs`. Memory grows with each job.
         %(nz_prop)s
             Both features must pass the threshold to be considered in the analysis.
         remove_self_interactions
@@ -188,6 +193,11 @@ class SpatialBivariate:
             verbose=verbose,
         )
         weight = _handle_connectivity(adata=adata, connectivity_key=connectivity_key)
+        # own canonical copy: results must not depend on the stored order, duplicates or zeros of the weight,
+        # and the caller's `.obsp` is never mutated
+        weight = weight.copy()
+        weight.sum_duplicates()
+        weight.eliminate_zeros()
 
         if complex_sep is not None:
             adata = _add_complexes_to_var(
@@ -242,6 +252,7 @@ class SpatialBivariate:
                     seed=seed,
                     n_perms=n_perms,
                     mask_negatives=mask_negatives,
+                    n_jobs=n_jobs,
                     verbose=verbose,
                 )
 
@@ -269,6 +280,7 @@ class SpatialBivariate:
             seed=seed,
             n_perms=n_perms,
             mask_negatives=mask_negatives,
+            n_jobs=n_jobs,
             verbose=verbose,
         )
 
